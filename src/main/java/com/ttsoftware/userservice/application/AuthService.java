@@ -161,13 +161,16 @@ public class AuthService {
             Optional<User> optionalUser = userRepository.findByEmail(email);
             if (optionalUser.isPresent()) {
                 User user = optionalUser.get();
-                user.setPassword(passwordEncoder.encode(user.getUsername() + "123"));
+                byte[] random = new byte[24];
+                new java.security.SecureRandom().nextBytes(random);
+                String temporaryPassword = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+                user.setPassword(passwordEncoder.encode(temporaryPassword));
                 userRepository.save(user);
 
                 emailDtoWithAttachment.setIsHtml(Boolean.TRUE);
                 emailDtoWithAttachment.setRecipient(user.getEmail());
                 emailDtoWithAttachment.setUserName(user.getUsername());
-                emailDtoWithAttachment.setPassword(user.getUsername() + "123");
+                emailDtoWithAttachment.setPassword(temporaryPassword);
                 emailDtoWithAttachment.setSubject("Parola Sıfırlama");
                 emailDtoWithAttachment.setMsgBody("Parolanız sıfırlanmıştır mailde gelen bilgi ile sisteme giriş yapabilirsiniz.");
 

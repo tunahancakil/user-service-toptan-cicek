@@ -21,3 +21,8 @@ src/main/resources/application*.properties
 
 # Others
 *.class
+/target/
+.env*
+*.pem
+*.key
+/secrets/

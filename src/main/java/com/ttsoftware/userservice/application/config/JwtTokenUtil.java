@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
 
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.SignatureAlgorithm;
+import java.util.Base64;
 
 import javax.crypto.SecretKey;
 
@@ -25,10 +25,15 @@ public class JwtTokenUtil implements Serializable {
 
     public static final long JWT_TOKEN_VALIDITY = 5 * 60 * 60;
 
-    private SecretKey secretKey = Keys.secretKeyFor(SignatureAlgorithm.HS512);
+    private final SecretKey secretKey;
 
-    @Value("${jwt.secret}")
-    private String secret;
+    public JwtTokenUtil(@Value("${jwt.secret}") String encodedKey) {
+        byte[] bytes = Base64.getDecoder().decode(encodedKey);
+        if (bytes.length < 64) {
+            throw new IllegalArgumentException("JWT signing key must be at least 64 bytes");
+        }
+        this.secretKey = Keys.hmacShaKeyFor(bytes);
+    }
 
     public String getUsernameFromToken(String token) {
         return getClaimFromToken(token, Claims::getSubject);
@@ -56,15 +61,15 @@ public class JwtTokenUtil implements Serializable {
         Map<String, Object> claims = new HashMap<>();
         claims.put("role", role);
         claims.put("email", email);
-        claims.put("user", userDetails);
+        claims.put("user", org.springframework.security.core.userdetails.User.withUserDetails(userDetails).password("").build());
         return doGenerateToken(claims, userDetails.getUsername());
     }
 
     private String doGenerateToken(Map<String, Object> claims, String subject) {
-        return Jwts.builder().claims(claims).setSubject(subject)
-                .setIssuedAt(new Date(System.currentTimeMillis()))
+        return Jwts.builder().claims(claims).subject(subject)
+                .issuedAt(new Date(System.currentTimeMillis()))
                 .expiration(new Date(System.currentTimeMillis() + JWT_TOKEN_VALIDITY * 1000))
-                .signWith(SignatureAlgorithm.HS512, secretKey).compact();
+                .signWith(secretKey, Jwts.SIG.HS512).compact();
     }
 
     public Boolean validateToken(String token, UserDetails userDetails) {

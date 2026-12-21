@@ -3,12 +3,12 @@ spring:
     name: user-service-toptan-cicek
   jpa:
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: none
+    show-sql: false
   datasource:
-    url: jdbc:mysql://46.101.114.176:3306/TOPTANCICEK
-    username: toptancicek
-    password: Toptancicek123+
+    url: jdbc:mysql://10.114.0.4:3306/TOPTANCICEK?sslMode=REQUIRED
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       auto-commit: true
@@ -17,14 +17,11 @@ spring:
       maxLifetime: 600000
       maximumPoolSize: 3
       minimumIdle: 5
-
 server:
   port: 8089
-
 jwt:
-  secret: toptancicek
-
+  secret: ${JWT_SECRET}
 feign:
   communication:
     name: communication-service
-    url: http://165.232.76.29:8081
+    url: ${COMMUNICATION_URL:http://127.0.0.1:8081}

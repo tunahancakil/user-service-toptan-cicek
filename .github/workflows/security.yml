@@ -1,0 +1,57 @@
+name: Backend security
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      LEAKS: zricethezav/gitleaks@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055
+      SYFT: anchore/syft@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
+      TRIVY: aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Redacted workspace and commit scan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -eu
+          docker pull "$LEAKS"
+          scan() {
+            docker run --rm --network none --read-only --cap-drop ALL --tmpfs /tmp \
+              -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+              -v "$PWD:/repo:ro" "$LEAKS" "$@" --redact=100 --no-banner
+          }
+          scan dir /repo
+          if git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            scan git /repo --log-opts="$BASE_SHA..HEAD"
+          else
+            scan git /repo --log-opts="-1 HEAD"
+          fi
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Maven unit and isolated integration tests
+        run: mvn -B -ntp clean verify
+      - name: Build local candidate without pushing
+        run: |
+          docker build --platform linux/amd64 -t backend:ci .
+          test "$(docker inspect -f '{{.Config.User}}' backend:ci)" = "10001:10001"
+      - name: Inventory runtime and block high or critical OS and Java findings
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/results"
+          docker save backend:ci -o "$RUNNER_TEMP/image.tar"
+          docker run --rm --network none -v "$RUNNER_TEMP/image.tar:/input.tar:ro" \
+            "$SYFT" docker-archive:/input.tar -o cyclonedx-json > "$RUNNER_TEMP/results/bom.json"
+          jq -e 'any(.components[]; (.purl // "") | startswith("pkg:maven/"))' "$RUNNER_TEMP/results/bom.json" >/dev/null
+          docker run --rm -v "$RUNNER_TEMP/results:/results:ro" "$TRIVY" sbom \
+            --timeout 15m --severity HIGH,CRITICAL --exit-code 1 /results/bom.json
